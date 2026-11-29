@@ -232,11 +232,11 @@ export async function seedScenario(opts: ScenarioOptions): Promise<ScenarioResul
   const curTerm = await mkTerm(`${P}-CUR`, "Current term", -14, 90, -30, 20, 35, "enrolling");
   const nextTerm = await mkTerm(`${P}-NEXT`, "Next term", 120, 240, 90, 130, 150, "planned");
 
-  const mkSection = async (termId: string, courseCode: string, number: string, capacity: number, status: "draft" | "open" | "ended", instructors: string[], schedule: unknown[] = []) => {
+  const mkSection = async (termId: string, courseCode: string, number: string, capacity: number, status: "draft" | "open" | "ended", instructors: string[], schedule: unknown[] = [], campusId: string = campus.id) => {
     const course = await owner.course.findFirstOrThrow({ where: { id: courses[courseCode] } });
     const section = await find(
       () => owner.section.findFirst({ where: { courseId: course.id, termId, number } }),
-      () => owner.section.create({ data: { tenantId, courseId: course.id, termId, campusId: campus.id, number, name: `${course.name} (${P} ${number})`, capacity, status, schedule: schedule as never } }),
+      () => owner.section.create({ data: { tenantId, courseId: course.id, termId, campusId, number, name: `${course.name} (${P} ${number})`, capacity, status, schedule: schedule as never } }),
     );
     for (const [i, personId] of instructors.entries()) {
       await find(
@@ -259,6 +259,23 @@ export async function seedScenario(opts: ScenarioOptions): Promise<ScenarioResul
   if (fillers.length < 8) {
     for (let i = 1; i <= 8 - fillers.length; i++) fillers.push(await ensureStudent(`${P}-F${i}`, `Classmate ${i}`));
     fillers = [...fillers];
+  }
+  // 批量选课（"Enroll a cohort"）的演示：在读学员按专业、入学年份申报专业；本学期每个校区各开几门课的开放班。
+  // 选"本学期 + 某门课 + 某个专业（+入学年份）"预览，就能看到每个学生被分到自己校区的班；CS101 没有先修课，ALG301/DS201 有，会出现"需要确认"。
+  const cohortMajors = await owner.major.findMany({ where: { tenantId, code: { in: extraMajors.slice(0, 6).map((m) => m[0]) }, deletedAt: null }, orderBy: { code: "asc" } });
+  for (const [i, personId] of fillers.entries()) {
+    const major = cohortMajors[i % cohortMajors.length];
+    if (!major) continue;
+    await find(
+      () => owner.studentMajor.findFirst({ where: { personId, majorId: major.id } }),
+      () => owner.studentMajor.create({ data: { tenantId, personId, majorId: major.id, kind: "primary", entryYear: i % 2 === 0 ? year : year - 1, declaredOn: dateOf(-60) } }),
+    );
+  }
+  const campuses = await owner.campus.findMany({ where: { tenantId, status: "normal" }, orderBy: { code: "asc" }, take: 8 });
+  for (const [n, c] of campuses.entries()) {
+    for (const courseCode of ["CS101", "DS201", "ALG301"]) {
+      await mkSection(curTerm.id, courseCode, `C${n + 1}`, 40, "open", [adminPerson], [], c.id);
+    }
   }
   const enroll = async (sectionId: string, personId: string, status: "enrolled" | "completed" = "enrolled", enrolledOffset = -20) => {
     const existing = await owner.enrollment.findFirst({ where: { sectionId, studentPersonId: personId } });
