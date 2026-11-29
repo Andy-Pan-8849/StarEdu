@@ -74,6 +74,15 @@ describe("demo scenario", () => {
     expect(await h.owner.sectionInstructor.count({ where: { tenantId: tenantId(), personId: teacher.personId!, section: { term: { code: "DEMO-CUR" } } } })).toBe(3);
   });
 
+  it("has cohort data for 'Enroll a cohort': students declared in several majors, and open sections of CS101/DS201/ALG301 in the current term", async () => {
+    const majors = await h.owner.studentMajor.findMany({ where: { tenantId: tenantId(), major: { code: { in: ["CS", "SE", "DSCI", "AIE", "CYB", "IS"] } } }, include: { major: true } });
+    expect(new Set(majors.map((m) => m.major.code)).size).toBeGreaterThanOrEqual(2);
+    expect(new Set(majors.map((m) => m.entryYear)).size).toBe(2); // 两个入学年份
+    for (const code of ["CS101", "DS201", "ALG301"]) {
+      expect(await h.owner.section.count({ where: { tenantId: tenantId(), status: "open", term: { code: "DEMO-CUR" }, course: { code } } })).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   it("running it again adds nothing", async () => {
     const count = async () => [
       await h.owner.person.count({ where: { tenantId: tenantId() } }),
